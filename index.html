@@ -72,7 +72,7 @@
     <section class="hero" id="top" aria-labelledby="heroTitle">
       <div class="hero__viewport" id="heroViewport">
         <div class="hero__media" id="heroMedia" aria-hidden="true">
-          <video class="hero__video" id="heroVideo" muted loop playsinline preload="auto" poster="assets/hero-poster.jpg" tabindex="-1" disablepictureinpicture>
+          <video class="hero__video" id="heroVideo" autoplay muted loop playsinline webkit-playsinline preload="auto" poster="assets/hero-poster.jpg" tabindex="-1" disablepictureinpicture>
             <source src="assets/hero.mp4" type="video/mp4">
           </video>
           <canvas class="hero__canvas" id="heroCanvas" width="1280" height="720"></canvas>
@@ -120,8 +120,8 @@
             </p>
             <div class="hero__controls">
               <span class="hero__rate" id="rateReadout" aria-hidden="true">1,00×</span>
-              <button class="video-toggle" id="videoToggle" type="button" data-state="loading" aria-label="Управление фоновым видео">
-                <span class="video-toggle__icon" aria-hidden="true"><i></i><i></i></span>
+              <button class="video-toggle" id="videoToggle" type="button" data-state="loading" aria-label="Фоновое видео загружается">
+                <span class="video-toggle__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/></svg></span>
                 <span class="video-toggle__label" id="videoToggleLabel">Загрузка</span>
               </button>
             </div>
