@@ -98,8 +98,6 @@
   var state = {
     fallback: false,
     ready: false,
-    userPaused: reduceQuery.matches,
-    fallbackPaused: reduceQuery.matches,
     heroVisible: true,
     hover: false,
     targetX: 0,
@@ -124,21 +122,20 @@
 
   function updateToggleUI() {
     if (!videoToggle || !videoToggleLabel) return;
-    var paused = state.fallback ? state.fallbackPaused : (video ? video.paused : true);
     var loading = !state.ready && !state.fallback;
     videoToggle.disabled = loading;
-    videoToggle.dataset.state = loading ? 'loading' : (paused ? 'paused' : 'playing');
+    videoToggle.dataset.state = loading ? 'loading' : 'playing';
     if (loading) {
       videoToggleLabel.textContent = 'Загрузка';
       videoToggle.setAttribute('aria-label', 'Фоновое видео загружается');
     } else {
-      videoToggleLabel.textContent = state.fallback ? (paused ? 'Запустить фон' : 'Пауза') : (paused ? 'Запустить видео' : 'Пауза');
-      videoToggle.setAttribute('aria-label', paused
-        ? (state.fallback ? 'Запустить анимированный фон' : 'Запустить фоновое видео')
-        : 'Поставить фоновое видео на паузу');
+      // Кнопка больше не ставит видео на паузу: фон должен играть постоянно.
+      // Она перезапускает ролик (или Canvas-фон) с начала.
+      videoToggleLabel.textContent = 'Заново';
+      videoToggle.setAttribute('aria-label', state.fallback ? 'Перезапустить анимированный фон' : 'Перезапустить фоновое видео');
     }
     if (rateReadout) {
-      rateReadout.textContent = state.fallback ? 'фон' : (paused || loading ? 'пауза' : formatRate(state.curRate));
+      rateReadout.textContent = state.fallback ? 'фон' : (loading ? '…' : formatRate(state.curRate));
     }
   }
 
@@ -295,20 +292,24 @@
     ctx.globalAlpha = 1;
   }
 
+  var fallbackStart = 0;
+
   function stopFallbackLoop() {
     if (fallbackRaf) { window.cancelAnimationFrame(fallbackRaf); fallbackRaf = 0; }
   }
 
-  function startFallbackLoop(force) {
-    if (!state.fallback) return;
-    if (state.fallbackPaused && !force) return;
-    stopFallbackLoop();
+  function fallbackTime(now) {
+    return ((now - fallbackStart) / 1000) * 0.8 + 2.2;
+  }
+
+  function startFallbackLoop() {
+    if (!state.fallback || fallbackRaf) return;
     function step(now) {
-      if (!state.fallback || state.fallbackPaused || !state.heroVisible || document.hidden) {
+      if (!state.fallback || !state.heroVisible || document.hidden) {
         fallbackRaf = 0;
         return;
       }
-      drawFallback(now * 0.001);
+      drawFallback(fallbackTime(now));
       fallbackRaf = window.requestAnimationFrame(step);
     }
     fallbackRaf = window.requestAnimationFrame(step);
@@ -316,9 +317,18 @@
 
   function initFallbackCanvas() {
     if (!heroCanvas || !canvasCtx) return;
+    stopFallbackLoop();
     sizeFallbackCanvas();
-    drawFallback(2.2);
-    if (!state.fallbackPaused) startFallbackLoop(true);
+    fallbackStart = performance.now();
+    drawFallback(fallbackTime(fallbackStart));
+    startFallbackLoop();
+  }
+
+  function restartFallback() {
+    fallbackStart = performance.now();
+    sizeFallbackCanvas();
+    drawFallback(fallbackTime(fallbackStart));
+    if (!fallbackRaf) startFallbackLoop();
   }
 
   function activateFallback(message) {
@@ -328,7 +338,6 @@
     if (hero) hero.classList.add('is-fallback');
     document.body.classList.add('video-fallback');
     if (video) { try { video.pause(); } catch (err) { /* noop */ } }
-    state.fallbackPaused = reduceQuery.matches;
     initFallbackCanvas();
     updateToggleUI();
     syncMini();
@@ -338,17 +347,22 @@
   /* ---------- Основное видео ---------- */
 
   function attemptPlay() {
-    if (!video) return;
+    if (!video || state.fallback) return;
+    // Фон всегда без звука и всегда зациклен — это анимация, а не ролик с управлением.
+    video.muted = true;
+    video.defaultMuted = true;
+    video.loop = true;
     var promise = video.play();
     if (promise && typeof promise.then === 'function') {
       promise.then(function () {
-        state.userPaused = false;
         updateToggleUI();
       }).catch(function () {
-        state.userPaused = true;
+        // Автозапуск мог быть заблокирован политикой браузера.
+        // Watchdog и первое действие пользователя повторят попытку.
         updateToggleUI();
-        announce('Автозапуск видео недоступен. Нажмите «Запустить видео».');
       });
+    } else {
+      updateToggleUI();
     }
   }
 
@@ -357,21 +371,36 @@
     state.ready = true;
     if (hero) hero.classList.add('is-ready');
     updateToggleUI();
-    if (reduceQuery.matches) {
-      state.userPaused = true;
-      if (video) video.pause();
-      updateToggleUI();
-    } else {
-      state.userPaused = false;
-      attemptPlay();
-    }
+    // Запускаем сразу и независимо от prefers-reduced-motion:
+    // по требованию видео должно играть при каждом заходе на сайт.
+    attemptPlay();
   }
 
   if (video) {
+    video.muted = true;
+    video.defaultMuted = true;
+    video.loop = true;
+    video.autoplay = true;
     video.addEventListener('loadeddata', onVideoReady);
     video.addEventListener('canplay', onVideoReady);
+    video.addEventListener('canplaythrough', onVideoReady);
     video.addEventListener('play', function () { updateToggleUI(); syncMini(); });
-    video.addEventListener('pause', function () { updateToggleUI(); syncMini(); });
+    video.addEventListener('pause', function () {
+      updateToggleUI();
+      // Единственная допустимая пауза — скрытая вкладка или переключение на Canvas.
+      // Во всех остальных случаях сразу возвращаем воспроизведение.
+      if (!state.fallback && state.ready && !document.hidden) {
+        window.setTimeout(function () {
+          if (!state.fallback && video && video.paused && !document.hidden) attemptPlay();
+        }, 80);
+      }
+      syncMini();
+    });
+    video.addEventListener('ended', function () {
+      if (state.fallback) return;
+      try { video.currentTime = 0; } catch (err) { /* noop */ }
+      attemptPlay();
+    });
     video.addEventListener('error', function () {
       activateFallback('Видео не загрузилось — включён анимированный фон.');
     }, true);
@@ -388,33 +417,39 @@
         else activateFallback('Видео не загрузилось вовремя — включён анимированный фон.');
       }
     }, 8000);
+
+    // Если браузер всё же заблокировал автозапуск, запускаем с первого действия пользователя.
+    ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (eventName) {
+      window.addEventListener(eventName, function () {
+        if (!state.fallback && state.ready && video && (video.paused || video.ended)) attemptPlay();
+      }, { passive: true });
+    });
+
+    // Сторож: раз в секунду проверяет, что видео действительно играет.
+    window.setInterval(function () {
+      if (state.fallback || !state.ready || document.hidden || !video) return;
+      if (video.paused || video.ended) attemptPlay();
+    }, 1000);
   }
 
   if (videoToggle) {
     videoToggle.addEventListener('click', function (event) {
       event.stopPropagation();
       if (state.fallback) {
-        state.fallbackPaused = !state.fallbackPaused;
-        if (state.fallbackPaused) {
-          stopFallbackLoop();
-          drawFallback(2.2);
-        } else {
-          if (reduceQuery.matches) state.fallbackPaused = false;
-          startFallbackLoop(true);
-        }
+        restartFallback();
         updateToggleUI();
-        announce(state.fallbackPaused ? 'Анимированный фон остановлен.' : 'Анимированный фон запущен.');
+        announce('Анимированный фон перезапущен.');
         return;
       }
       if (!video || !state.ready) return;
-      if (video.paused) {
-        state.userPaused = false;
-        attemptPlay();
-      } else {
-        state.userPaused = true;
-        video.pause();
-      }
-      updateToggleUI();
+      // «Заново» — единственное действие кнопки: пауза больше не предусмотрена.
+      state.targetRate = 1;
+      state.curRate = 1;
+      video.playbackRate = 1;
+      try { video.currentTime = 0; } catch (err) { /* noop */ }
+      attemptPlay();
+      syncMini();
+      announce('Фоновое видео перезапущено.');
     });
   }
 
@@ -615,8 +650,8 @@
       entries.forEach(function (entry) {
         state.heroVisible = entry.isIntersecting;
         if (state.fallback) {
-          if (state.heroVisible && !state.fallbackPaused && !document.hidden) startFallbackLoop(true);
-          else stopFallbackLoop();
+          if (state.heroVisible && !document.hidden) startFallbackLoop();
+          else if (!state.heroVisible) stopFallbackLoop();
         }
       });
     }, { threshold: 0.02 });
@@ -625,13 +660,22 @@
 
   document.addEventListener('visibilitychange', function () {
     if (state.fallback) {
-      if (!document.hidden && state.heroVisible && !state.fallbackPaused) startFallbackLoop(true);
+      if (!document.hidden && state.heroVisible) startFallbackLoop();
       else if (document.hidden) stopFallbackLoop();
-    } else if (!document.hidden && !reduceQuery.matches && state.ready && !state.userPaused && video && video.paused) {
-      // Браузер мог поставить видео на паузу в фоновой вкладке — возвращаем воспроизведение.
+    } else if (!document.hidden && state.ready && video && (video.paused || video.ended)) {
+      // Браузер мог поставить видео на паузу в фоновой вкладке — сразу возвращаем воспроизведение.
       attemptPlay();
     }
     if (!document.hidden) syncMini();
+  });
+
+  window.addEventListener('focus', function () {
+    if (!state.fallback && state.ready && video && video.paused) attemptPlay();
+  });
+
+  window.addEventListener('pageshow', function () {
+    if (!state.fallback && state.ready && video && video.paused) attemptPlay();
+    if (state.fallback && state.heroVisible && !document.hidden) startFallbackLoop();
   });
 
   /* ---------- Смена prefers-reduced-motion на лету ---------- */
@@ -645,19 +689,14 @@
     state.targetRate = 1;
     state.curRate = 1;
     if (reduced) {
-      if (state.fallback) {
-        state.fallbackPaused = true;
-        stopFallbackLoop();
-        drawFallback(2.2);
-      } else if (video && !video.paused) {
-        state.userPaused = true;
-        video.pause();
-      }
       $$('[data-reveal]').forEach(function (el) { el.classList.add('is-visible'); });
-      if (scrollRippleShown) scrollRippleShown = true;
-    } else if (state.fallback) {
-      state.fallbackPaused = false;
-      startFallbackLoop(true);
+    }
+    // Видео и Canvas-фон не останавливаем при reduced motion:
+    // по требованию заказчика фон должен играть всегда.
+    if (state.fallback) {
+      if (state.heroVisible && !document.hidden) startFallbackLoop();
+    } else if (state.ready && video && video.paused) {
+      attemptPlay();
     }
     if (hero) {
       hero.style.setProperty('--tx', '0');
@@ -911,8 +950,8 @@
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(function () {
       sizeFallbackCanvas();
-      drawFallback(2.2);
-      if (!state.fallbackPaused) startFallbackLoop(true);
+      drawFallback(fallbackTime(performance.now()));
+      if (!fallbackRaf) startFallbackLoop();
     }, 160);
   }, { passive: true });
 })();
