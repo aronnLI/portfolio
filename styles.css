@@ -589,15 +589,15 @@ main:focus { outline: none; }
   100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
 }
 
-.hero__name-layer--base { color: rgba(236, 234, 227, 0.34); -webkit-text-stroke: 1px rgba(236, 234, 227, 0.18); }
+.hero__name-layer--base { color: rgba(236, 234, 227, 0.2); -webkit-text-stroke: 1px rgba(236, 234, 227, 0.11); }
 
 .hero__name-layer--light {
   -webkit-mask-image:
     radial-gradient(circle at var(--glow-x) var(--glow-y), #000 0%, rgba(0, 0, 0, 0.96) 13%, rgba(0, 0, 0, 0.52) 29%, rgba(0, 0, 0, 0.1) 50%, rgba(0, 0, 0, 0) 63%),
-    radial-gradient(ellipse 48vw 31vw at 50% 55%, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0) 73%);
+    radial-gradient(ellipse 48vw 31vw at 50% 55%, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 73%);
   mask-image:
     radial-gradient(circle at var(--glow-x) var(--glow-y), #000 0%, rgba(0, 0, 0, 0.96) 13%, rgba(0, 0, 0, 0.52) 29%, rgba(0, 0, 0, 0.1) 50%, rgba(0, 0, 0, 0) 63%),
-    radial-gradient(ellipse 48vw 31vw at 50% 55%, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0) 73%);
+    radial-gradient(ellipse 48vw 31vw at 50% 55%, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 73%);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
 }
